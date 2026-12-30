@@ -16,6 +16,7 @@ const {
 
 const fs = require("fs");
 
+// Bot bağlantısı
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -23,6 +24,7 @@ const client = new Client({
   ]
 });
 
+// Environment
 const TOKEN = process.env.TOKEN || process.env.DISCORD_TOKEN;
 const CLIENT_ID = process.env.CLIENT_ID;
 const ALLOWED_GUILD_ID = process.env.ALLOWED_GUILD_ID;
@@ -39,10 +41,12 @@ if (fs.existsSync(FILE)) {
   }
 }
 
+// Verileri kaydet
 function saveData() {
   fs.writeFileSync(FILE, JSON.stringify(savedChannels, null, 2));
 }
 
+// Ses kanalına bağlan
 function connectVoice(guild, channelId) {
   const channel = guild.channels.cache.get(channelId);
 
@@ -55,7 +59,7 @@ function connectVoice(guild, channelId) {
 
   if (!permissions ||
       !permissions.has(["ViewChannel", "Connect"])) {
-    console.log("Botun ses kanalına bağlanma izni yok.");
+    console.log("Botun ses kanalı izinleri eksik.");
     return false;
   }
 
@@ -72,12 +76,12 @@ function connectVoice(guild, channelId) {
 
   connection.on("error", console.error);
 
-  connection.on(VoiceConnectionStatus.Disconnected, () => {
-    console.log("Ses bağlantısı kesildi.");
-  });
-
   connection.on(VoiceConnectionStatus.Ready, () => {
     console.log(`Ses bağlantısı hazır: ${channel.name}`);
+  });
+
+  connection.on(VoiceConnectionStatus.Disconnected, () => {
+    console.log("Ses bağlantısı kesildi.");
   });
 
   console.log(`Bağlantı deneniyor: ${channel.name}`);
@@ -85,6 +89,7 @@ function connectVoice(guild, channelId) {
   return true;
 }
 
+// Slash komutları
 const commands = [
   new SlashCommandBuilder()
     .setName("ses-kanal")
@@ -106,8 +111,20 @@ const commands = [
     .setDescription("Botun ses bağlantısını göster.")
 ];
 
+// Bot hazır olduğunda
 client.once("clientReady", async () => {
   console.log(`${client.user.tag} aktif!`);
+
+  // Bot durumu
+  client.user.setPresence({
+    activities: [
+      {
+        name: ".gg/mckillarney",
+        type: 3
+      }
+    ],
+    status: "online"
+  });
 
   // İzin verilmeyen sunuculardan ayrıl
   for (const guild of client.guilds.cache.values()) {
@@ -126,19 +143,25 @@ client.once("clientReady", async () => {
       }
     );
 
-    console.log("Sunucu komutları yüklendi.");
+    console.log("Slash komutları yüklendi.");
 
+    // Kayıtlı ses kanalına bağlan
     for (const [guildId, channelId] of Object.entries(savedChannels)) {
       if (guildId === ALLOWED_GUILD_ID) {
         const guild = client.guilds.cache.get(guildId);
-        if (guild) connectVoice(guild, channelId);
+
+        if (guild) {
+          connectVoice(guild, channelId);
+        }
       }
     }
+
   } catch (error) {
     console.error("Başlatma hatası:", error);
   }
 });
 
+// Başka sunucuya eklenirse ayrıl
 client.on("guildCreate", async guild => {
   if (guild.id !== ALLOWED_GUILD_ID) {
     console.log("İzinsiz sunucuya eklendim, ayrılıyorum.");
@@ -146,6 +169,7 @@ client.on("guildCreate", async guild => {
   }
 });
 
+// Komut etkileşimleri
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
 
@@ -161,11 +185,12 @@ client.on("interactionCreate", async interaction => {
       await interaction.deferReply({ ephemeral: true });
 
       const channel = interaction.options.getChannel("kanal");
+
       const connected = connectVoice(interaction.guild, channel.id);
 
       if (!connected) {
         return interaction.editReply(
-          "Bağlanamadım. Botun kanalda Görüntüle ve Bağlan izinlerini kontrol et."
+          "Bağlanamadım. Botun Görüntüle ve Bağlan izinlerini kontrol et."
         );
       }
 
@@ -202,6 +227,7 @@ client.on("interactionCreate", async interaction => {
         ephemeral: true
       });
     }
+
   } catch (error) {
     console.error("Komut hatası:", error);
 
@@ -216,6 +242,7 @@ client.on("interactionCreate", async interaction => {
   }
 });
 
+// Environment kontrolü
 if (!TOKEN || !CLIENT_ID || !ALLOWED_GUILD_ID) {
   console.error("TOKEN, CLIENT_ID veya ALLOWED_GUILD_ID eksik!");
   process.exit(1);
