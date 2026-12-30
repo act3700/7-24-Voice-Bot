@@ -27,7 +27,7 @@ const client = new Client({
 // Environment
 const TOKEN = process.env.TOKEN || process.env.DISCORD_TOKEN;
 const CLIENT_ID = process.env.CLIENT_ID;
-const ALLOWED_GUILD_ID = process.env.ALLOWED_GUILD_ID;
+const GUILD_ID = process.env.GUILD_ID;
 
 const FILE = "./data.json";
 
