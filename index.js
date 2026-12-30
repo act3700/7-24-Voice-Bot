@@ -1,22 +1,21 @@
-```js
+
 const {
   Client,
   GatewayIntentBits,
   SlashCommandBuilder,
   ChannelType,
   REST,
-  Routes,
-  PermissionFlagsBits
+  Routes
 } = require("discord.js");
 
 const {
   joinVoiceChannel,
-  getVoiceConnection
+  getVoiceConnection,
+  VoiceConnectionStatus
 } = require("@discordjs/voice");
 
 const fs = require("fs");
 
-// Discord bot bağlantısı
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -24,9 +23,9 @@ const client = new Client({
   ]
 });
 
-// Ortam değişkenleri
 const TOKEN = process.env.TOKEN || process.env.DISCORD_TOKEN;
 const CLIENT_ID = process.env.CLIENT_ID;
+const ALLOWED_GUILD_ID = process.env.ALLOWED_GUILD_ID;
 
 const FILE = "./data.json";
 
@@ -40,17 +39,23 @@ if (fs.existsSync(FILE)) {
   }
 }
 
-// Verileri kaydet
 function saveData() {
   fs.writeFileSync(FILE, JSON.stringify(savedChannels, null, 2));
 }
 
-// Ses kanalına bağlan
 function connectVoice(guild, channelId) {
   const channel = guild.channels.cache.get(channelId);
 
   if (!channel || channel.type !== ChannelType.GuildVoice) {
     console.log("Ses kanalı bulunamadı.");
+    return false;
+  }
+
+  const permissions = channel.permissionsFor(client.user);
+
+  if (!permissions ||
+      !permissions.has(["ViewChannel", "Connect"])) {
+    console.log("Botun ses kanalına bağlanma izni yok.");
     return false;
   }
 
@@ -67,12 +72,19 @@ function connectVoice(guild, channelId) {
 
   connection.on("error", console.error);
 
-  console.log(`Ses kanalına bağlandı: ${channel.name}`);
+  connection.on(VoiceConnectionStatus.Disconnected, () => {
+    console.log("Ses bağlantısı kesildi.");
+  });
+
+  connection.on(VoiceConnectionStatus.Ready, () => {
+    console.log(`Ses bağlantısı hazır: ${channel.name}`);
+  });
+
+  console.log(`Bağlantı deneniyor: ${channel.name}`);
 
   return true;
 }
 
-// Slash komutları
 const commands = [
   new SlashCommandBuilder()
     .setName("ses-kanal")
@@ -83,81 +95,86 @@ const commands = [
         .setDescription("Ses kanalını seç.")
         .addChannelTypes(ChannelType.GuildVoice)
         .setRequired(true)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+    ),
 
   new SlashCommandBuilder()
     .setName("ayril")
-    .setDescription("Bot ses kanalından ayrılır.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+    .setDescription("Bot ses kanalından ayrılır."),
 
   new SlashCommandBuilder()
     .setName("durum")
     .setDescription("Botun ses bağlantısını göster.")
 ];
 
-// Bot hazır olduğunda
-client.once("ready", async () => {
+client.once("clientReady", async () => {
   console.log(`${client.user.tag} aktif!`);
+
+  // İzin verilmeyen sunuculardan ayrıl
+  for (const guild of client.guilds.cache.values()) {
+    if (guild.id !== ALLOWED_GUILD_ID) {
+      await guild.leave().catch(console.error);
+    }
+  }
 
   try {
     const rest = new REST({ version: "10" }).setToken(TOKEN);
 
-    // GLOBAL SLASH KOMUT KAYDI
     await rest.put(
-      Routes.applicationCommands(CLIENT_ID),
+      Routes.applicationGuildCommands(CLIENT_ID, ALLOWED_GUILD_ID),
       {
         body: commands.map(command => command.toJSON())
       }
     );
 
-    console.log("Global slash komutları yüklendi.");
+    console.log("Sunucu komutları yüklendi.");
 
-    // Kayıtlı ses kanallarına bağlan
     for (const [guildId, channelId] of Object.entries(savedChannels)) {
-      const guild = client.guilds.cache.get(guildId);
-
-      if (guild) {
-        connectVoice(guild, channelId);
+      if (guildId === ALLOWED_GUILD_ID) {
+        const guild = client.guilds.cache.get(guildId);
+        if (guild) connectVoice(guild, channelId);
       }
     }
-
   } catch (error) {
     console.error("Başlatma hatası:", error);
   }
 });
 
-// Komut etkileşimleri
+client.on("guildCreate", async guild => {
+  if (guild.id !== ALLOWED_GUILD_ID) {
+    console.log("İzinsiz sunucuya eklendim, ayrılıyorum.");
+    await guild.leave().catch(console.error);
+  }
+});
+
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
 
-  if (!interaction.guild) {
+  if (interaction.guildId !== ALLOWED_GUILD_ID) {
     return interaction.reply({
-      content: "Bu komut sunucularda kullanılabilir.",
+      content: "Bu bot bu sunucuda kullanılamaz.",
       ephemeral: true
     });
   }
 
   try {
     if (interaction.commandName === "ses-kanal") {
-      const channel = interaction.options.getChannel("kanal");
+      await interaction.deferReply({ ephemeral: true });
 
+      const channel = interaction.options.getChannel("kanal");
       const connected = connectVoice(interaction.guild, channel.id);
 
       if (!connected) {
-        return interaction.reply({
-          content: "Ses kanalına bağlanılamadı.",
-          ephemeral: true
-        });
+        return interaction.editReply(
+          "Bağlanamadım. Botun kanalda Görüntüle ve Bağlan izinlerini kontrol et."
+        );
       }
 
       savedChannels[interaction.guildId] = channel.id;
       saveData();
 
-      return interaction.reply({
-        content: `✅ ${channel} kanalına bağlandım!`,
-        ephemeral: true
-      });
+      return interaction.editReply(
+        `${channel} kanalına bağlantı deneniyor. /durum ile kontrol edebilirsin.`
+      );
     }
 
     if (interaction.commandName === "ayril") {
@@ -178,17 +195,19 @@ client.on("interactionCreate", async interaction => {
       const connection = getVoiceConnection(interaction.guildId);
 
       return interaction.reply({
-        content: connection
-          ? "🟢 Ses bağlantısı aktif."
-          : "🔴 Ses bağlantısı yok.",
+        content: connection &&
+          connection.state.status === VoiceConnectionStatus.Ready
+          ? "🟢 Ses bağlantısı hazır."
+          : "🔴 Ses bağlantısı hazır değil.",
         ephemeral: true
       });
     }
-
   } catch (error) {
     console.error("Komut hatası:", error);
 
-    if (!interaction.replied && !interaction.deferred) {
+    if (interaction.deferred) {
+      await interaction.editReply("Bir hata oluştu.");
+    } else if (!interaction.replied) {
       await interaction.reply({
         content: "Bir hata oluştu.",
         ephemeral: true
@@ -197,11 +216,9 @@ client.on("interactionCreate", async interaction => {
   }
 });
 
-// Token kontrolü
-if (!TOKEN || !CLIENT_ID) {
-  console.error("TOKEN veya CLIENT_ID eksik!");
+if (!TOKEN || !CLIENT_ID || !ALLOWED_GUILD_ID) {
+  console.error("TOKEN, CLIENT_ID veya ALLOWED_GUILD_ID eksik!");
   process.exit(1);
 }
 
 client.login(TOKEN);
-```
