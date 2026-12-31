@@ -7,7 +7,8 @@ const {
   REST,
   Routes,
   PermissionFlagsBits,
-  Partials
+  Partials,
+  AttachmentBuilder
 } = require("discord.js");
 
 const {
@@ -16,6 +17,7 @@ const {
   VoiceConnectionStatus
 } = require("@discordjs/voice");
 
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const fs = require("fs");
 const path = require("path");
 
@@ -109,7 +111,7 @@ function getPartnerTop() {
     .slice(0, 10);
 }
 
-// GEÇMİŞ MESAJLARI TARA
+// PARTNER GEÇMİŞİNİ TARA
 async function syncPartnerHistory(guild) {
   console.log("Partner geçmişi taranıyor...");
 
@@ -190,6 +192,153 @@ async function connectVoice(guild, channelId) {
   }
 }
 
+// AKTİFLİK GÖRSELİ
+async function createActivityImage(guild) {
+  const voiceMembers = [];
+  const streamingMembers = [];
+
+  for (const voiceState of guild.voiceStates.cache.values()) {
+    if (!voiceState.channelId) continue;
+    if (!voiceState.member) continue;
+    if (voiceState.member.user.bot) continue;
+
+    voiceMembers.push(voiceState.member);
+
+    if (voiceState.streaming) {
+      streamingMembers.push(voiceState.member);
+    }
+  }
+
+  const width = 1100;
+  const height = 370;
+
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+
+  // ARKA PLAN
+  ctx.fillStyle = "#08152D";
+  ctx.fillRect(0, 0, width, height);
+
+  // BAŞLIK
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "bold 30px Arial";
+  ctx.fillText("KILLARNEY", 45, 58);
+
+  ctx.fillStyle = "#669EFF";
+  ctx.font = "bold 25px Arial";
+  ctx.fillText("• AKTİFLİK", 230, 58);
+
+  // TOPLAM KİŞİ
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "bold 42px Arial";
+  ctx.textAlign = "right";
+  ctx.fillText(String(voiceMembers.length), 1050, 62);
+  ctx.textAlign = "left";
+
+  // İNCE ÇİZGİ
+  ctx.strokeStyle = "#24436E";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(45, 85);
+  ctx.lineTo(1055, 85);
+  ctx.stroke();
+
+  // AVATAR SATIRI
+  async function drawRow(members, label, y) {
+    const maxAvatars = 7;
+    const avatarSize = 62;
+    const spacing = 77;
+    const startX = 370;
+
+    // SATIR ADI
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "bold 21px Arial";
+    ctx.fillText(label, 48, y + 25);
+
+    // KİŞİ SAYISI
+    ctx.fillStyle = "#76A9FF";
+    ctx.font = "bold 18px Arial";
+    ctx.fillText(String(members.length), 48, y + 53);
+
+    // AVATARLAR
+    const shown = members.slice(0, maxAvatars);
+
+    for (let i = 0; i < shown.length; i++) {
+      const member = shown[i];
+
+      try {
+        const avatarUrl = member.displayAvatarURL({
+          extension: "png",
+          size: 128
+        });
+
+        const avatar = await loadImage(avatarUrl);
+        const x = startX + i * spacing;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(
+          x + avatarSize / 2,
+          y + avatarSize / 2,
+          avatarSize / 2,
+          0,
+          Math.PI * 2
+        );
+        ctx.closePath();
+        ctx.clip();
+
+        ctx.drawImage(avatar, x, y, avatarSize, avatarSize);
+        ctx.restore();
+
+      } catch (error) {
+        console.error("Avatar yüklenemedi:", error);
+      }
+    }
+
+    // FAZLA KİŞİ
+    const remaining = members.length - maxAvatars;
+
+    if (remaining > 0) {
+      const x = startX + maxAvatars * spacing;
+
+      ctx.fillStyle = "#19365F";
+      ctx.beginPath();
+      ctx.arc(
+        x + 30,
+        y + 31,
+        30,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "bold 19px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(`+${remaining}`, x + 30, y + 37);
+      ctx.textAlign = "left";
+    }
+  }
+
+  await drawRow(voiceMembers, "SESTEKİLER", 112);
+  await drawRow(streamingMembers, "YAYINDAKİLER", 230);
+
+  // SAAT
+  const time = new Intl.DateTimeFormat("tr-TR", {
+    timeZone: "Europe/Istanbul",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).format(new Date());
+
+  ctx.fillStyle = "#8BA9D4";
+  ctx.font = "17px Arial";
+  ctx.textAlign = "right";
+  ctx.fillText(time, 1050, 350);
+
+  return canvas.toBuffer("image/png");
+}
+
 // KOMUTLAR
 const commands = [
   new SlashCommandBuilder()
@@ -223,6 +372,11 @@ const commands = [
   new SlashCommandBuilder()
     .setName("partnertop-sifirla")
     .setDescription("Tüm partner puanlarını sıfırla.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+
+  new SlashCommandBuilder()
+    .setName("aktiflik")
+    .setDescription("Anlık ses ve yayın durumunu gör.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
 ];
 
@@ -357,7 +511,7 @@ client.on("interactionCreate", async interaction => {
     else if (interaction.commandName === "partnertop-yenile") {
       if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
         return interaction.reply({
-          content: "Bu komutu kullanmak için Sunucuyu Yönet yetkin olmalı.",
+          content: "Bu komut için Sunucuyu Yönet yetkin olmalı.",
           ephemeral: true
         });
       }
@@ -375,7 +529,7 @@ client.on("interactionCreate", async interaction => {
     else if (interaction.commandName === "partnertop-sifirla") {
       if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
         return interaction.reply({
-          content: "Bu komutu kullanmak için Sunucuyu Yönet yetkin olmalı.",
+          content: "Bu komut için Sunucuyu Yönet yetkin olmalı.",
           ephemeral: true
         });
       }
@@ -384,9 +538,43 @@ client.on("interactionCreate", async interaction => {
       saveData();
 
       await interaction.reply({
-        content: "✅ Tüm partner puanları sıfırlandı!",
+        content: "Tüm partner puanları sıfırlandı!",
         ephemeral: true
       });
+    }
+
+    // AKTİFLİK
+    else if (interaction.commandName === "aktiflik") {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        return interaction.reply({
+          content: "Bu komut için Sunucuyu Yönet yetkin olmalı.",
+          ephemeral: true
+        });
+      }
+
+      await interaction.deferReply({ ephemeral: true });
+
+      try {
+        const imageBuffer = await createActivityImage(guild);
+
+        const attachment = new AttachmentBuilder(imageBuffer, {
+          name: "killarney-aktiflik.png"
+        });
+
+        await interaction.channel.send({
+          files: [attachment]
+        });
+
+        // Komut yanıtını sil; kanalda yalnızca fotoğraf kalsın.
+        await interaction.deleteReply();
+
+      } catch (error) {
+        console.error("Aktiflik görseli hatası:", error);
+
+        await interaction.editReply(
+          "Aktiflik görseli oluşturulamadı. Konsol hatasını kontrol et."
+        );
+      }
     }
 
   } catch (error) {
