@@ -8,7 +8,8 @@ const {
   Routes,
   PermissionFlagsBits,
   Partials,
-  AttachmentBuilder
+  AttachmentBuilder,
+  MessageFlags
 } = require("discord.js");
 
 const {
@@ -83,7 +84,6 @@ const client = new Client({
 function addPartner(message) {
   if (!message || message.channelId !== PARTNER_CHANNEL_ID) return;
   if (message.author?.bot) return;
-
   if (data.partnerMessages[message.id]) return;
 
   data.partnerMessages[message.id] = message.author.id;
@@ -115,18 +115,18 @@ function getPartnerTop() {
 async function syncPartnerHistory(guild) {
   console.log("Partner geçmişi taranıyor...");
 
-  const channel = await guild.channels.fetch(PARTNER_CHANNEL_ID);
-
-  if (!channel || channel.type !== ChannelType.GuildText) {
-    console.error("Partner kanalı bulunamadı!");
-    return;
-  }
-
-  let lastId;
-  const scanned = {};
-  let total = 0;
-
   try {
+    const channel = await guild.channels.fetch(PARTNER_CHANNEL_ID);
+
+    if (!channel || channel.type !== ChannelType.GuildText) {
+      console.error("Partner kanalı bulunamadı!");
+      return;
+    }
+
+    let lastId;
+    const scanned = {};
+    let total = 0;
+
     while (true) {
       const options = { limit: 100 };
       if (lastId) options.before = lastId;
@@ -167,7 +167,6 @@ async function connectVoice(guild, channelId) {
     }
 
     const existing = getVoiceConnection(guild.id);
-
     if (existing) existing.destroy();
 
     const connection = joinVoiceChannel({
@@ -192,149 +191,228 @@ async function connectVoice(guild, channelId) {
   }
 }
 
+// YUVARLATILMIŞ KÖŞE
+function roundedRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, radius);
+}
+
+// SAAT ARALIĞI
+function getTimeRange() {
+  const now = new Date();
+
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Istanbul",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).formatToParts(now);
+
+  const hour = Number(parts.find(p => p.type === "hour").value);
+  const minute = Number(parts.find(p => p.type === "minute").value);
+
+  const startMinute = Math.floor(minute / 30) * 30;
+
+  let startHour = hour;
+  let endHour = hour;
+  let endMinute = startMinute + 30;
+
+  if (endMinute >= 60) {
+    endMinute = 0;
+    endHour = (hour + 1) % 24;
+  }
+
+  const format = (h, m) =>
+    `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+
+  return `Saat: ${format(startHour, startMinute)} - ${format(endHour, endMinute)}`;
+}
+
 // AKTİFLİK GÖRSELİ
 async function createActivityImage(guild) {
-  const voiceMembers = [];
-  const streamingMembers = [];
+  const members = [];
 
   for (const voiceState of guild.voiceStates.cache.values()) {
     if (!voiceState.channelId) continue;
     if (!voiceState.member) continue;
     if (voiceState.member.user.bot) continue;
 
-    voiceMembers.push(voiceState.member);
-
-    if (voiceState.streaming) {
-      streamingMembers.push(voiceState.member);
-    }
+    members.push(voiceState.member);
   }
 
-  const width = 1100;
-  const height = 370;
+  const width = 760;
+  const height = 248;
 
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
 
   // ARKA PLAN
-  ctx.fillStyle = "#08152D";
+  ctx.fillStyle = "#111722";
   ctx.fillRect(0, 0, width, height);
+
+  // DIŞ ÇERÇEVE
+  ctx.strokeStyle = "#293344";
+  ctx.lineWidth = 2;
+  roundedRect(ctx, 1, 1, width - 2, height - 2, 20);
+  ctx.stroke();
 
   // BAŞLIK
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = "bold 30px Arial";
-  ctx.fillText("KILLARNEY", 45, 58);
-
-  ctx.fillStyle = "#669EFF";
-  ctx.font = "bold 25px Arial";
-  ctx.fillText("• AKTİFLİK", 230, 58);
-
-  // TOPLAM KİŞİ
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "bold 42px Arial";
-  ctx.textAlign = "right";
-  ctx.fillText(String(voiceMembers.length), 1050, 62);
+  ctx.font = "bold 38px Arial";
   ctx.textAlign = "left";
+  ctx.fillText("𝑲𝒊𝒍𝒍𝒂𝒓𝒏𝒆𝒚 #1.3K", 38, 66);
 
-  // İNCE ÇİZGİ
-  ctx.strokeStyle = "#24436E";
+  // TOPLAM KİŞİ ROZETİ
+  const badgeX = 575;
+  const badgeY = 28;
+  const badgeW = 148;
+  const badgeH = 49;
+
+  ctx.fillStyle = "#172436";
+  roundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 24);
+  ctx.fill();
+
+  ctx.strokeStyle = "#304B6D";
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(45, 85);
-  ctx.lineTo(1055, 85);
+  roundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 24);
   ctx.stroke();
 
-  // AVATAR SATIRI
-  async function drawRow(members, label, y) {
-    const maxAvatars = 7;
-    const avatarSize = 62;
-    const spacing = 77;
-    const startX = 370;
+  // YEŞİL NOKTA
+  ctx.fillStyle = "#20C875";
+  ctx.beginPath();
+  ctx.arc(badgeX + 23, badgeY + 24, 6, 0, Math.PI * 2);
+  ctx.fill();
 
-    // SATIR ADI
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "bold 21px Arial";
-    ctx.fillText(label, 48, y + 25);
+  // KİŞİ SAYISI
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "bold 24px Arial";
+  ctx.textAlign = "left";
+  ctx.fillText(String(members.length), badgeX + 39, badgeY + 32);
 
-    // KİŞİ SAYISI
-    ctx.fillStyle = "#76A9FF";
-    ctx.font = "bold 18px Arial";
-    ctx.fillText(String(members.length), 48, y + 53);
+  ctx.fillStyle = "#83B5FF";
+  ctx.font = "bold 16px Arial";
+  ctx.fillText("Seste", badgeX + 77, badgeY + 31);
 
-    // AVATARLAR
-    const shown = members.slice(0, maxAvatars);
+  // AYIRICI ÇİZGİ
+  ctx.strokeStyle = "#252F40";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(38, 98);
+  ctx.lineTo(722, 98);
+  ctx.stroke();
 
-    for (let i = 0; i < shown.length; i++) {
-      const member = shown[i];
+  // SES İKONU
+  ctx.fillStyle = "#778396";
+  ctx.beginPath();
+  ctx.moveTo(44, 139);
+  ctx.lineTo(53, 139);
+  ctx.lineTo(66, 128);
+  ctx.lineTo(66, 166);
+  ctx.lineTo(53, 155);
+  ctx.lineTo(44, 155);
+  ctx.closePath();
+  ctx.fill();
 
-      try {
-        const avatarUrl = member.displayAvatarURL({
-          extension: "png",
-          size: 128
-        });
+  ctx.strokeStyle = "#778396";
+  ctx.lineWidth = 3;
 
-        const avatar = await loadImage(avatarUrl);
-        const x = startX + i * spacing;
+  ctx.beginPath();
+  ctx.arc(64, 147, 15, -0.8, 0.8);
+  ctx.stroke();
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(
-          x + avatarSize / 2,
-          y + avatarSize / 2,
-          avatarSize / 2,
-          0,
-          Math.PI * 2
-        );
-        ctx.closePath();
-        ctx.clip();
+  ctx.beginPath();
+  ctx.arc(64, 147, 23, -0.65, 0.65);
+  ctx.stroke();
 
-        ctx.drawImage(avatar, x, y, avatarSize, avatarSize);
-        ctx.restore();
+  // PROFİL FOTOĞRAFLARI
+  const avatarSize = 51;
+  const overlap = 14;
+  const startX = 91;
+  const avatarY = 123;
+  const maxAvatars = 14;
+  const shown = members.slice(0, maxAvatars);
 
-      } catch (error) {
-        console.error("Avatar yüklenemedi:", error);
-      }
-    }
+  for (let i = 0; i < shown.length; i++) {
+    const member = shown[i];
 
-    // FAZLA KİŞİ
-    const remaining = members.length - maxAvatars;
+    const x = startX + i * (avatarSize - overlap);
 
-    if (remaining > 0) {
-      const x = startX + maxAvatars * spacing;
+    try {
+      const avatarUrl = member.displayAvatarURL({
+        extension: "png",
+        size: 128
+      });
 
-      ctx.fillStyle = "#19365F";
+      const avatar = await loadImage(avatarUrl);
+
+      // HAFİF DIŞ ÇERÇEVE
+      ctx.fillStyle = "#303B4D";
       ctx.beginPath();
       ctx.arc(
-        x + 30,
-        y + 31,
-        30,
+        x + avatarSize / 2,
+        avatarY + avatarSize / 2,
+        avatarSize / 2 + 2,
         0,
         Math.PI * 2
       );
       ctx.fill();
 
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = "bold 19px Arial";
-      ctx.textAlign = "center";
-      ctx.fillText(`+${remaining}`, x + 30, y + 37);
-      ctx.textAlign = "left";
+      // DAİRESEL AVATAR
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(
+        x + avatarSize / 2,
+        avatarY + avatarSize / 2,
+        avatarSize / 2,
+        0,
+        Math.PI * 2
+      );
+      ctx.clip();
+
+      ctx.drawImage(avatar, x, avatarY, avatarSize, avatarSize);
+      ctx.restore();
+
+    } catch (error) {
+      console.error("Avatar yüklenemedi:", error);
     }
   }
 
-  await drawRow(voiceMembers, "SESTEKİLER", 112);
-  await drawRow(streamingMembers, "YAYINDAKİLER", 230);
+  // FAZLA KİŞİLER +N
+  const remaining = members.length - maxAvatars;
+
+  if (remaining > 0) {
+    const x = startX + maxAvatars * (avatarSize - overlap);
+
+    ctx.fillStyle = "#263750";
+    ctx.beginPath();
+    ctx.arc(
+      x + avatarSize / 2,
+      avatarY + avatarSize / 2,
+      avatarSize / 2,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    ctx.strokeStyle = "#526987";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "bold 17px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `+${remaining}`,
+      x + avatarSize / 2,
+      avatarY + 30
+    );
+  }
 
   // SAAT
-  const time = new Intl.DateTimeFormat("tr-TR", {
-    timeZone: "Europe/Istanbul",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  }).format(new Date());
-
-  ctx.fillStyle = "#8BA9D4";
-  ctx.font = "17px Arial";
+  ctx.fillStyle = "#91A2BC";
+  ctx.font = "15px Arial";
   ctx.textAlign = "right";
-  ctx.fillText(time, 1050, 350);
+  ctx.fillText(getTimeRange(), 721, 229);
 
   return canvas.toBuffer("image/png");
 }
@@ -376,7 +454,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("aktiflik")
-    .setDescription("Anlık ses ve yayın durumunu gör.")
+    .setDescription("Sunucunun anlık ses aktifliğini göster.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
 ];
 
@@ -454,7 +532,7 @@ client.on("interactionCreate", async interaction => {
 
       await interaction.reply({
         content: `Ses kanalı kaydedildi: ${channel}`,
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       });
 
       await connectVoice(guild, channel.id);
@@ -467,7 +545,7 @@ client.on("interactionCreate", async interaction => {
       if (!connection) {
         return interaction.reply({
           content: "Bot zaten ses kanalında değil.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -512,11 +590,13 @@ client.on("interactionCreate", async interaction => {
       if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
         return interaction.reply({
           content: "Bu komut için Sunucuyu Yönet yetkin olmalı.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
 
       await syncPartnerHistory(guild);
 
@@ -530,7 +610,7 @@ client.on("interactionCreate", async interaction => {
       if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
         return interaction.reply({
           content: "Bu komut için Sunucuyu Yönet yetkin olmalı.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -539,7 +619,7 @@ client.on("interactionCreate", async interaction => {
 
       await interaction.reply({
         content: "Tüm partner puanları sıfırlandı!",
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       });
     }
 
@@ -548,11 +628,9 @@ client.on("interactionCreate", async interaction => {
       if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
         return interaction.reply({
           content: "Bu komut için Sunucuyu Yönet yetkin olmalı.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
-
-      await interaction.deferReply({ ephemeral: true });
 
       try {
         const imageBuffer = await createActivityImage(guild);
@@ -561,19 +639,25 @@ client.on("interactionCreate", async interaction => {
           name: "killarney-aktiflik.png"
         });
 
-        await interaction.channel.send({
+        // Görsel doğrudan komut yanıtı olarak gönderilir.
+        // Böylece interaction.channel.send kaynaklı Missing Access hatası önlenir.
+        await interaction.reply({
           files: [attachment]
         });
-
-        // Komut yanıtını sil; kanalda yalnızca fotoğraf kalsın.
-        await interaction.deleteReply();
 
       } catch (error) {
         console.error("Aktiflik görseli hatası:", error);
 
-        await interaction.editReply(
-          "Aktiflik görseli oluşturulamadı. Konsol hatasını kontrol et."
-        );
+        const errorMessage = {
+          content: "Aktiflik görseli oluşturulamadı. Konsol hatasını kontrol et.",
+          flags: MessageFlags.Ephemeral
+        };
+
+        if (interaction.deferred || interaction.replied) {
+          await interaction.followUp(errorMessage).catch(() => {});
+        } else {
+          await interaction.reply(errorMessage).catch(() => {});
+        }
       }
     }
 
@@ -582,7 +666,7 @@ client.on("interactionCreate", async interaction => {
 
     const response = {
       content: "Komut çalıştırılırken bir hata oluştu.",
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     };
 
     if (interaction.deferred || interaction.replied) {
