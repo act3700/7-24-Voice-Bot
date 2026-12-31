@@ -77,19 +77,18 @@ const client = new Client({
   ]
 });
 
-// PARTNER İŞLEMLERİ
+// PARTNER EKLE
 function addPartner(message) {
   if (!message || message.channelId !== PARTNER_CHANNEL_ID) return;
   if (message.author?.bot) return;
 
-  const id = message.id;
+  if (data.partnerMessages[message.id]) return;
 
-  if (data.partnerMessages[id]) return;
-
-  data.partnerMessages[id] = message.author.id;
+  data.partnerMessages[message.id] = message.author.id;
   saveData();
 }
 
+// PARTNER SİL
 function removePartner(messageId) {
   if (!data.partnerMessages[messageId]) return;
 
@@ -97,6 +96,7 @@ function removePartner(messageId) {
   saveData();
 }
 
+// PARTNER TOP
 function getPartnerTop() {
   const scores = {};
 
@@ -116,7 +116,7 @@ async function syncPartnerHistory(guild) {
   const channel = await guild.channels.fetch(PARTNER_CHANNEL_ID);
 
   if (!channel || channel.type !== ChannelType.GuildText) {
-    console.error("Partner kanalı bulunamadı veya yazı kanalı değil!");
+    console.error("Partner kanalı bulunamadı!");
     return;
   }
 
@@ -166,9 +166,7 @@ async function connectVoice(guild, channelId) {
 
     const existing = getVoiceConnection(guild.id);
 
-    if (existing) {
-      existing.destroy();
-    }
+    if (existing) existing.destroy();
 
     const connection = joinVoiceChannel({
       channelId: channel.id,
@@ -220,6 +218,11 @@ const commands = [
   new SlashCommandBuilder()
     .setName("partnertop-yenile")
     .setDescription("Partner geçmişini yeniden tara.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+
+  new SlashCommandBuilder()
+    .setName("partnertop-sifirla")
+    .setDescription("Tüm partner puanlarını sıfırla.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
 ];
 
@@ -229,7 +232,9 @@ async function registerCommands() {
 
   const result = await rest.put(
     Routes.applicationGuildCommands(client.user.id, GUILD_ID),
-    { body: commands.map(command => command.toJSON()) }
+    {
+      body: commands.map(command => command.toJSON())
+    }
   );
 
   console.log(
@@ -278,7 +283,7 @@ client.on("messageDeleteBulk", messages => {
   }
 });
 
-// SLASH KOMUTLARI
+// KOMUT İŞLEMLERİ
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
   if (interaction.guildId !== GUILD_ID) return;
@@ -286,7 +291,7 @@ client.on("interactionCreate", async interaction => {
   const guild = interaction.guild;
 
   try {
-    // SES KANALI SEÇ
+    // SES KANALI
     if (interaction.commandName === "ses-kanal") {
       const channel = interaction.options.getChannel("kanal");
 
@@ -301,7 +306,7 @@ client.on("interactionCreate", async interaction => {
       await connectVoice(guild, channel.id);
     }
 
-    // SES KANALINDAN AYRIL
+    // AYRIL
     else if (interaction.commandName === "ayril") {
       const connection = getVoiceConnection(guild.id);
 
@@ -319,7 +324,7 @@ client.on("interactionCreate", async interaction => {
       await interaction.reply("Ses kanalından ayrıldım.");
     }
 
-    // SES DURUMU
+    // DURUM
     else if (interaction.commandName === "durum") {
       const connection = getVoiceConnection(guild.id);
 
@@ -352,7 +357,7 @@ client.on("interactionCreate", async interaction => {
     else if (interaction.commandName === "partnertop-yenile") {
       if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
         return interaction.reply({
-          content: "Bu komutu kullanmak için sunucuyu yönetme yetkin olmalı.",
+          content: "Bu komutu kullanmak için Sunucuyu Yönet yetkin olmalı.",
           ephemeral: true
         });
       }
@@ -361,8 +366,29 @@ client.on("interactionCreate", async interaction => {
 
       await syncPartnerHistory(guild);
 
-      await interaction.editReply("Partner geçmişi yeniden tarandı ve puanlar güncellendi.");
+      await interaction.editReply(
+        "Partner geçmişi yeniden tarandı ve puanlar güncellendi."
+      );
     }
+
+    // PARTNER TOP SIFIRLA
+    else if (interaction.commandName === "partnertop-sifirla") {
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        return interaction.reply({
+          content: "Bu komutu kullanmak için Sunucuyu Yönet yetkin olmalı.",
+          ephemeral: true
+        });
+      }
+
+      data.partnerMessages = {};
+      saveData();
+
+      await interaction.reply({
+        content: "✅ Tüm partner puanları sıfırlandı!",
+        ephemeral: true
+      });
+    }
+
   } catch (error) {
     console.error("Komut hatası:", error);
 
@@ -379,7 +405,7 @@ client.on("interactionCreate", async interaction => {
   }
 });
 
-// BOT HATALARI
+// HATALAR
 client.on("error", error => {
   console.error("Discord istemci hatası:", error);
 });
