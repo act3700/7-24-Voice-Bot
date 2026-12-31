@@ -5,7 +5,9 @@ const {
   SlashCommandBuilder,
   ChannelType,
   REST,
-  Routes
+  Routes,
+  PermissionFlagsBits,
+  Partials
 } = require("discord.js");
 
 const {
@@ -16,37 +18,198 @@ const {
 
 const fs = require("fs");
 
-// Bot bağlantısı
+// BOT
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildVoiceStates
+    GatewayIntentBits.GuildVoiceStates,
+    GatewayIntentBits.GuildMessages
+  ],
+  partials: [
+    Partials.Channel,
+    Partials.Message
   ]
 });
 
-// Environment
+// ENVIRONMENT
 const TOKEN = process.env.TOKEN || process.env.DISCORD_TOKEN;
 const CLIENT_ID = process.env.CLIENT_ID;
-const GUILD_ID = process.env.GUILD_ID;
+const ALLOWED_GUILD_ID =
+  process.env.ALLOWED_GUILD_ID || process.env.GUILD_ID;
+
+const PARTNER_CHANNEL_ID = process.env.PARTNER_CHANNEL_ID;
 
 const FILE = "./data.json";
 
-let savedChannels = {};
+// VERİLER
+let data = {};
 
 if (fs.existsSync(FILE)) {
   try {
-    savedChannels = JSON.parse(fs.readFileSync(FILE, "utf8"));
+    data = JSON.parse(fs.readFileSync(FILE, "utf8"));
   } catch (error) {
-    console.error("Veri dosyası okunamadı:", error);
+    console.error("Veri okunamadı:", error);
   }
 }
 
-// Verileri kaydet
-function saveData() {
-  fs.writeFileSync(FILE, JSON.stringify(savedChannels, null, 2));
+// Eski data.json dosyasıyla uyumluluk
+if (!data.savedChannels) {
+  data = {
+    savedChannels: data,
+    partnerMessages: {}
+  };
 }
 
-// Ses kanalına bağlan
+data.savedChannels ||= {};
+data.partnerMessages ||= {};
+
+const savedChannels = data.savedChannels;
+const partnerMessages = data.partnerMessages;
+
+let partnerSyncing = false;
+let queuedEvents = [];
+
+function saveData() {
+  fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
+}
+
+// PARTNER MESAJ EKLE
+function addPartner(message) {
+  if (!message || message.author?.bot) return;
+  if (message.channelId !== PARTNER_CHANNEL_ID) return;
+
+  partnerMessages[message.id] = {
+    userId: message.author.id,
+    channelId: message.channelId
+  };
+
+  saveData();
+}
+
+// PARTNER MESAJ SİL
+function removePartner(messageId) {
+  if (partnerMessages[messageId]) {
+    delete partnerMessages[messageId];
+    saveData();
+  }
+}
+
+// ESKİ MESAJLARI TARA
+async function syncPartnerHistory(guild) {
+  if (partnerSyncing) return "Tarama zaten devam ediyor.";
+
+  partnerSyncing = true;
+  queuedEvents = [];
+
+  try {
+    const channel = await guild.channels.fetch(PARTNER_CHANNEL_ID);
+
+    if (
+      !channel ||
+      !channel.isTextBased() ||
+      !channel.messages
+    ) {
+      throw new Error("Partner kanalı bulunamadı veya metin kanalı değil.");
+    }
+
+    const permissions = channel.permissionsFor(client.user);
+
+    if (
+      !permissions ||
+      !permissions.has([
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.ReadMessageHistory
+      ])
+    ) {
+      throw new Error("Botun kanal görüntüleme veya mesaj geçmişi izni yok.");
+    }
+
+    console.log("Partner geçmişi taranıyor...");
+
+    const scanned = {};
+    let before;
+    let total = 0;
+
+    while (true) {
+      const options = { limit: 100 };
+
+      if (before) options.before = before;
+
+      const messages = await channel.messages.fetch(options);
+
+      if (messages.size === 0) break;
+
+      for (const message of messages.values()) {
+        if (!message.author.bot) {
+          scanned[message.id] = {
+            userId: message.author.id,
+            channelId: PARTNER_CHANNEL_ID
+          };
+          total++;
+        }
+      }
+
+      before = messages.last().id;
+
+      console.log(`Tarama: ${total} mesaj`);
+
+      if (messages.size < 100) break;
+    }
+
+    // Eski kanal kayıtlarını temizle
+    for (const [id, record] of Object.entries(partnerMessages)) {
+      if (record.channelId === PARTNER_CHANNEL_ID) {
+        delete partnerMessages[id];
+      }
+    }
+
+    // Güncel geçmişi ekle
+    Object.assign(partnerMessages, scanned);
+
+    // Tarama sırasında gelen olayları uygula
+    for (const event of queuedEvents) {
+      if (event.type === "add") {
+        addPartner(event.message);
+      } else {
+        removePartner(event.id);
+      }
+    }
+
+    queuedEvents = [];
+    partnerSyncing = false;
+
+    saveData();
+
+    console.log(`Partner taraması tamamlandı: ${total}`);
+
+    return `✅ Tarama tamamlandı! ${total} mesaj sayıldı.`;
+
+  } catch (error) {
+    partnerSyncing = false;
+    queuedEvents = [];
+
+    console.error("Partner tarama hatası:", error);
+
+    return "❌ Tarama başarısız: " + error.message;
+  }
+}
+
+// PARTNER TOP HESAPLA
+function getPartnerTop() {
+  const counts = {};
+
+  for (const record of Object.values(partnerMessages)) {
+    if (record.channelId !== PARTNER_CHANNEL_ID) continue;
+
+    counts[record.userId] = (counts[record.userId] || 0) + 1;
+  }
+
+  return Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+}
+
+// SES KANALINA BAĞLAN
 function connectVoice(guild, channelId) {
   const channel = guild.channels.cache.get(channelId);
 
@@ -59,7 +222,7 @@ function connectVoice(guild, channelId) {
 
   if (!permissions ||
       !permissions.has(["ViewChannel", "Connect"])) {
-    console.log("Botun ses kanalı izinleri eksik.");
+    console.log("Ses izinleri eksik.");
     return false;
   }
 
@@ -84,12 +247,10 @@ function connectVoice(guild, channelId) {
     console.log("Ses bağlantısı kesildi.");
   });
 
-  console.log(`Bağlantı deneniyor: ${channel.name}`);
-
   return true;
 }
 
-// Slash komutları
+// SLASH KOMUTLARI
 const commands = [
   new SlashCommandBuilder()
     .setName("ses-kanal")
@@ -108,25 +269,31 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("durum")
-    .setDescription("Botun ses bağlantısını göster.")
+    .setDescription("Botun ses bağlantısını göster."),
+
+  new SlashCommandBuilder()
+    .setName("partnertop")
+    .setDescription("En çok partner yapan 10 kişiyi göster."),
+
+  new SlashCommandBuilder()
+    .setName("partnertop-yenile")
+    .setDescription("Partner mesajlarını yeniden tara.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
 ];
 
-// Bot hazır olduğunda
+// BOT HAZIR
 client.once("clientReady", async () => {
   console.log(`${client.user.tag} aktif!`);
 
-  // Bot durumu
   client.user.setPresence({
-    activities: [
-      {
-        name: ".gg/mckillarney",
-        type: 3
-      }
-    ],
+    activities: [{
+      name: ".gg/mckillarney",
+      type: 3
+    }],
     status: "online"
   });
 
-  // İzin verilmeyen sunuculardan ayrıl
+  // İZİNSİZ SUNUCULARDAN AYRIL
   for (const guild of client.guilds.cache.values()) {
     if (guild.id !== ALLOWED_GUILD_ID) {
       await guild.leave().catch(console.error);
@@ -137,7 +304,10 @@ client.once("clientReady", async () => {
     const rest = new REST({ version: "10" }).setToken(TOKEN);
 
     await rest.put(
-      Routes.applicationGuildCommands(CLIENT_ID, ALLOWED_GUILD_ID),
+      Routes.applicationGuildCommands(
+        CLIENT_ID,
+        ALLOWED_GUILD_ID
+      ),
       {
         body: commands.map(command => command.toJSON())
       }
@@ -145,14 +315,17 @@ client.once("clientReady", async () => {
 
     console.log("Slash komutları yüklendi.");
 
-    // Kayıtlı ses kanalına bağlan
-    for (const [guildId, channelId] of Object.entries(savedChannels)) {
-      if (guildId === ALLOWED_GUILD_ID) {
-        const guild = client.guilds.cache.get(guildId);
+    const guild = client.guilds.cache.get(ALLOWED_GUILD_ID);
 
-        if (guild) {
-          connectVoice(guild, channelId);
-        }
+    if (guild) {
+      // Eski partner mesajlarını tara
+      await syncPartnerHistory(guild);
+
+      // Kayıtlı ses kanalına bağlan
+      const channelId = savedChannels[guild.id];
+
+      if (channelId) {
+        connectVoice(guild, channelId);
       }
     }
 
@@ -161,15 +334,58 @@ client.once("clientReady", async () => {
   }
 });
 
-// Başka sunucuya eklenirse ayrıl
+// YENİ PARTNER MESAJI
+client.on("messageCreate", message => {
+  if (message.channelId !== PARTNER_CHANNEL_ID) return;
+  if (message.author.bot) return;
+
+  if (partnerSyncing) {
+    queuedEvents.push({
+      type: "add",
+      message
+    });
+  } else {
+    addPartner(message);
+  }
+});
+
+// TEK MESAJ SİLİNİRSE
+client.on("messageDelete", message => {
+  if (message.channelId !== PARTNER_CHANNEL_ID) return;
+
+  if (partnerSyncing) {
+    queuedEvents.push({
+      type: "delete",
+      id: message.id
+    });
+  } else {
+    removePartner(message.id);
+  }
+});
+
+// TOPLU MESAJ SİLİNİRSE
+client.on("messageDeleteBulk", messages => {
+  for (const message of messages.values()) {
+    if (partnerSyncing) {
+      queuedEvents.push({
+        type: "delete",
+        id: message.id
+      });
+    } else {
+      removePartner(message.id);
+    }
+  }
+});
+
+// BAŞKA SUNUCUYA EKLENİRSE
 client.on("guildCreate", async guild => {
   if (guild.id !== ALLOWED_GUILD_ID) {
-    console.log("İzinsiz sunucuya eklendim, ayrılıyorum.");
+    console.log("İzinsiz sunucu, ayrılıyorum.");
     await guild.leave().catch(console.error);
   }
 });
 
-// Komut etkileşimleri
+// KOMUTLAR
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
 
@@ -181,6 +397,46 @@ client.on("interactionCreate", async interaction => {
   }
 
   try {
+    // PARTNER TOP
+    if (interaction.commandName === "partnertop") {
+      const top = getPartnerTop();
+
+      if (top.length === 0) {
+        return interaction.reply("Henüz partner mesajı bulunamadı.");
+      }
+
+      const medals = ["🥇", "🥈", "🥉"];
+
+      const list = top.map(([userId, count], index) => {
+        return `${medals[index] || `**${index + 1}.**`} <@${userId}> — **${count} partner**`;
+      });
+
+      return interaction.reply({
+        content:
+          `🏆 **KILLARNEY PARTNER TOP 10**\n\n` +
+          list.join("\n") +
+          `\n\n📊 Toplam: **${top.reduce((sum, item) => sum + item[1], 0)}** partner`
+      });
+    }
+
+    // PARTNER TOP YENİLE
+    if (interaction.commandName === "partnertop-yenile") {
+      if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
+        return interaction.reply({
+          content: "Bu komut için yönetici izni gerekiyor.",
+          ephemeral: true
+        });
+      }
+
+      await interaction.deferReply({ ephemeral: true });
+
+      const guild = interaction.guild;
+      const result = await syncPartnerHistory(guild);
+
+      return interaction.editReply(result);
+    }
+
+    // SES KANALI
     if (interaction.commandName === "ses-kanal") {
       await interaction.deferReply({ ephemeral: true });
 
@@ -189,19 +445,18 @@ client.on("interactionCreate", async interaction => {
       const connected = connectVoice(interaction.guild, channel.id);
 
       if (!connected) {
-        return interaction.editReply(
-          "Bağlanamadım. Botun Görüntüle ve Bağlan izinlerini kontrol et."
-        );
+        return interaction.editReply("Ses kanalına bağlanamadım.");
       }
 
       savedChannels[interaction.guildId] = channel.id;
       saveData();
 
       return interaction.editReply(
-        `${channel} kanalına bağlantı deneniyor. /durum ile kontrol edebilirsin.`
+        `${channel} kanalına bağlantı deneniyor.`
       );
     }
 
+    // AYRIL
     if (interaction.commandName === "ayril") {
       const connection = getVoiceConnection(interaction.guildId);
 
@@ -216,6 +471,7 @@ client.on("interactionCreate", async interaction => {
       });
     }
 
+    // DURUM
     if (interaction.commandName === "durum") {
       const connection = getVoiceConnection(interaction.guildId);
 
@@ -242,9 +498,16 @@ client.on("interactionCreate", async interaction => {
   }
 });
 
-// Environment kontrolü
-if (!TOKEN || !CLIENT_ID || !ALLOWED_GUILD_ID) {
-  console.error("TOKEN, CLIENT_ID veya ALLOWED_GUILD_ID eksik!");
+// ENVIRONMENT KONTROLÜ
+if (
+  !TOKEN ||
+  !CLIENT_ID ||
+  !ALLOWED_GUILD_ID ||
+  !PARTNER_CHANNEL_ID
+) {
+  console.error(
+    "TOKEN, CLIENT_ID, GUILD_ID veya PARTNER_CHANNEL_ID eksik!"
+  );
   process.exit(1);
 }
 
