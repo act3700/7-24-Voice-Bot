@@ -41,9 +41,7 @@ const TOKEN =
   process.env.TOKEN ||
   process.env.DISCORD_TOKEN;
 
-const ALLOWED_GUILD_ID =
-  process.env.ALLOWED_GUILD_ID ||
-  process.env.GUILD_ID;
+const GUILD_ID = process.env.GUILD_ID;
 
 const PARTNER_CHANNEL_ID =
   process.env.PARTNER_CHANNEL_ID;
