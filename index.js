@@ -314,6 +314,7 @@ client.once("clientReady", async () => {
     );
 
     console.log("Yüklenen komutlar:", commands.map(c => c.name));
+    
     console.log("Slash komutları yüklendi.");
 
     const guild = client.guilds.cache.get(ALLOWED_GUILD_ID);
