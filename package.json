@@ -1,3 +1,4 @@
+
 {
   "name": "kilarney",
   "version": "1.0.0",
@@ -9,6 +10,7 @@
   "dependencies": {
     "discord.js": "^14.25.1",
     "@discordjs/voice": "^0.19.0",
-    "libsodium-wrappers": "^0.7.15"
+    "libsodium-wrappers": "^0.7.15",
+    "@napi-rs/canvas": "^0.1.80"
   }
 }
