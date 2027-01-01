@@ -197,35 +197,14 @@ function roundedRect(ctx, x, y, width, height, radius) {
   ctx.roundRect(x, y, width, height, radius);
 }
 
-// SAAT ARALIĞI
-function getTimeRange() {
-  const now = new Date();
-
-  const parts = new Intl.DateTimeFormat("en-GB", {
+// GÜNCEL SAAT
+function getCurrentTime() {
+  return new Intl.DateTimeFormat("tr-TR", {
     timeZone: "Europe/Istanbul",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false
-  }).formatToParts(now);
-
-  const hour = Number(parts.find(p => p.type === "hour").value);
-  const minute = Number(parts.find(p => p.type === "minute").value);
-
-  const startMinute = Math.floor(minute / 30) * 30;
-
-  let startHour = hour;
-  let endHour = hour;
-  let endMinute = startMinute + 30;
-
-  if (endMinute >= 60) {
-    endMinute = 0;
-    endHour = (hour + 1) % 24;
-  }
-
-  const format = (h, m) =>
-    `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-
-  return `Saat: ${format(startHour, startMinute)} - ${format(endHour, endMinute)}`;
+  }).format(new Date());
 }
 
 // AKTİFLİK GÖRSELİ
@@ -240,8 +219,22 @@ async function createActivityImage(guild) {
     members.push(voiceState.member);
   }
 
+  // TASARIM AYARLARI
   const width = 760;
-  const height = 248;
+  const avatarSize = 50;
+  const columns = 10;
+  const gapX = 16;
+  const gapY = 17;
+
+  const startX = 38;
+  const startY = 125;
+
+  const rows = Math.max(1, Math.ceil(members.length / columns));
+
+  const height = Math.max(
+    235,
+    startY + rows * (avatarSize + gapY) + 55
+  );
 
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
@@ -260,9 +253,9 @@ async function createActivityImage(guild) {
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "bold 38px Arial";
   ctx.textAlign = "left";
-  ctx.fillText("𝑲𝒊𝒍𝒍𝒂𝒓𝒏𝒆𝒚 #1.3K", 38, 66);
+  ctx.fillText("Aktiflik", 38, 67);
 
-  // TOPLAM KİŞİ ROZETİ
+  // KİŞİ SAYISI ROZETİ
   const badgeX = 575;
   const badgeY = 28;
   const badgeW = 148;
@@ -301,41 +294,15 @@ async function createActivityImage(guild) {
   ctx.lineTo(722, 98);
   ctx.stroke();
 
-  // SES İKONU
-  ctx.fillStyle = "#778396";
-  ctx.beginPath();
-  ctx.moveTo(44, 139);
-  ctx.lineTo(53, 139);
-  ctx.lineTo(66, 128);
-  ctx.lineTo(66, 166);
-  ctx.lineTo(53, 155);
-  ctx.lineTo(44, 155);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = "#778396";
-  ctx.lineWidth = 3;
-
-  ctx.beginPath();
-  ctx.arc(64, 147, 15, -0.8, 0.8);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(64, 147, 23, -0.65, 0.65);
-  ctx.stroke();
-
   // PROFİL FOTOĞRAFLARI
-  const avatarSize = 51;
-  const overlap = 14;
-  const startX = 91;
-  const avatarY = 123;
-  const maxAvatars = 14;
-  const shown = members.slice(0, maxAvatars);
+  for (let i = 0; i < members.length; i++) {
+    const member = members[i];
 
-  for (let i = 0; i < shown.length; i++) {
-    const member = shown[i];
+    const column = i % columns;
+    const row = Math.floor(i / columns);
 
-    const x = startX + i * (avatarSize - overlap);
+    const x = startX + column * (avatarSize + gapX);
+    const y = startY + row * (avatarSize + gapY);
 
     try {
       const avatarUrl = member.displayAvatarURL({
@@ -345,12 +312,12 @@ async function createActivityImage(guild) {
 
       const avatar = await loadImage(avatarUrl);
 
-      // HAFİF DIŞ ÇERÇEVE
+      // DIŞ HALKA
       ctx.fillStyle = "#303B4D";
       ctx.beginPath();
       ctx.arc(
         x + avatarSize / 2,
-        avatarY + avatarSize / 2,
+        y + avatarSize / 2,
         avatarSize / 2 + 2,
         0,
         Math.PI * 2
@@ -359,17 +326,19 @@ async function createActivityImage(guild) {
 
       // DAİRESEL AVATAR
       ctx.save();
+
       ctx.beginPath();
       ctx.arc(
         x + avatarSize / 2,
-        avatarY + avatarSize / 2,
+        y + avatarSize / 2,
         avatarSize / 2,
         0,
         Math.PI * 2
       );
-      ctx.clip();
 
-      ctx.drawImage(avatar, x, avatarY, avatarSize, avatarSize);
+      ctx.clip();
+      ctx.drawImage(avatar, x, y, avatarSize, avatarSize);
+
       ctx.restore();
 
     } catch (error) {
@@ -377,42 +346,11 @@ async function createActivityImage(guild) {
     }
   }
 
-  // FAZLA KİŞİLER +N
-  const remaining = members.length - maxAvatars;
-
-  if (remaining > 0) {
-    const x = startX + maxAvatars * (avatarSize - overlap);
-
-    ctx.fillStyle = "#263750";
-    ctx.beginPath();
-    ctx.arc(
-      x + avatarSize / 2,
-      avatarY + avatarSize / 2,
-      avatarSize / 2,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
-
-    ctx.strokeStyle = "#526987";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "bold 17px Arial";
-    ctx.textAlign = "center";
-    ctx.fillText(
-      `+${remaining}`,
-      x + avatarSize / 2,
-      avatarY + 30
-    );
-  }
-
-  // SAAT
+  // SAĞ ALT SAAT
   ctx.fillStyle = "#91A2BC";
   ctx.font = "15px Arial";
   ctx.textAlign = "right";
-  ctx.fillText(getTimeRange(), 721, 229);
+  ctx.fillText(getCurrentTime(), 721, height - 17);
 
   return canvas.toBuffer("image/png");
 }
@@ -639,8 +577,6 @@ client.on("interactionCreate", async interaction => {
           name: "killarney-aktiflik.png"
         });
 
-        // Görsel doğrudan komut yanıtı olarak gönderilir.
-        // Böylece interaction.channel.send kaynaklı Missing Access hatası önlenir.
         await interaction.reply({
           files: [attachment]
         });
