@@ -217,7 +217,6 @@ function drawSpeakerIcon(ctx, x, y) {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  // Hoparlör gövdesi
   ctx.beginPath();
   ctx.moveTo(x, y + 7);
   ctx.lineTo(x + 5, y + 7);
@@ -228,7 +227,6 @@ function drawSpeakerIcon(ctx, x, y) {
   ctx.closePath();
   ctx.fill();
 
-  // Ses dalgaları
   ctx.beginPath();
   ctx.arc(x + 11, y + 11, 8, -0.85, 0.85);
   ctx.stroke();
@@ -254,12 +252,15 @@ async function createActivityImage(guild) {
 
   // TASARIM AYARLARI
   const width = 760;
-  const avatarSize = 50;
+  const avatarSize = 68;
   const columns = 10;
-  const gapX = 16;
+
+  // Avatarlar 4 piksel üst üste binecek
+  const gapX = -4;
   const gapY = 17;
 
-  const startX = 38;
+  // İlk PP'nin başlangıç noktası
+  const startX = 78;
   const startY = 125;
 
   const rows = Math.max(1, Math.ceil(members.length / columns));
@@ -320,9 +321,6 @@ async function createActivityImage(guild) {
   ctx.font = "bold 15px Arial";
   ctx.fillText("Seste", badgeX + 82, badgeY + 31);
 
-  // SES SİMGESİ
-  drawSpeakerIcon(ctx, badgeX + 142, badgeY + 13);
-
   // AYIRICI ÇİZGİ
   ctx.strokeStyle = "#252F40";
   ctx.lineWidth = 1;
@@ -331,6 +329,13 @@ async function createActivityImage(guild) {
   ctx.lineTo(722, 98);
   ctx.stroke();
 
+  // İLK SATIRIN HOPARLÖRÜ
+  // Sadece ilk satırda ve ilk PP'nin solunda
+  if (members.length > 0) {
+    const firstRowY = startY + (avatarSize - 24) / 2;
+    drawSpeakerIcon(ctx, 38, firstRowY);
+  }
+
   // PROFİL FOTOĞRAFLARI
   for (let i = 0; i < members.length; i++) {
     const member = members[i];
@@ -338,6 +343,7 @@ async function createActivityImage(guild) {
     const column = i % columns;
     const row = Math.floor(i / columns);
 
+    // Bütün satırlar aynı X hizasından başlar
     const x = startX + column * (avatarSize + gapX);
     const y = startY + row * (avatarSize + gapY);
 
