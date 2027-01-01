@@ -207,6 +207,39 @@ function getCurrentTime() {
   }).format(new Date());
 }
 
+// SES SİMGESİ
+function drawSpeakerIcon(ctx, x, y) {
+  ctx.save();
+
+  ctx.strokeStyle = "#83B5FF";
+  ctx.fillStyle = "#83B5FF";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Hoparlör gövdesi
+  ctx.beginPath();
+  ctx.moveTo(x, y + 7);
+  ctx.lineTo(x + 5, y + 7);
+  ctx.lineTo(x + 12, y + 2);
+  ctx.lineTo(x + 12, y + 20);
+  ctx.lineTo(x + 5, y + 15);
+  ctx.lineTo(x, y + 15);
+  ctx.closePath();
+  ctx.fill();
+
+  // Ses dalgaları
+  ctx.beginPath();
+  ctx.arc(x + 11, y + 11, 8, -0.85, 0.85);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(x + 11, y + 11, 13, -0.75, 0.75);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 // AKTİFLİK GÖRSELİ
 async function createActivityImage(guild) {
   const members = [];
@@ -256,9 +289,9 @@ async function createActivityImage(guild) {
   ctx.fillText("Aktiflik", 38, 67);
 
   // KİŞİ SAYISI ROZETİ
-  const badgeX = 575;
+  const badgeX = 543;
   const badgeY = 28;
-  const badgeW = 148;
+  const badgeW = 180;
   const badgeH = 49;
 
   ctx.fillStyle = "#172436";
@@ -273,18 +306,22 @@ async function createActivityImage(guild) {
   // YEŞİL NOKTA
   ctx.fillStyle = "#20C875";
   ctx.beginPath();
-  ctx.arc(badgeX + 23, badgeY + 24, 6, 0, Math.PI * 2);
+  ctx.arc(badgeX + 20, badgeY + 24, 6, 0, Math.PI * 2);
   ctx.fill();
 
   // KİŞİ SAYISI
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = "bold 24px Arial";
+  ctx.font = "bold 23px Arial";
   ctx.textAlign = "left";
-  ctx.fillText(String(members.length), badgeX + 39, badgeY + 32);
+  ctx.fillText(String(members.length), badgeX + 35, badgeY + 32);
 
+  // SESTE YAZISI
   ctx.fillStyle = "#83B5FF";
-  ctx.font = "bold 16px Arial";
-  ctx.fillText("Seste", badgeX + 77, badgeY + 31);
+  ctx.font = "bold 15px Arial";
+  ctx.fillText("Seste", badgeX + 82, badgeY + 31);
+
+  // SES SİMGESİ
+  drawSpeakerIcon(ctx, badgeX + 142, badgeY + 13);
 
   // AYIRICI ÇİZGİ
   ctx.strokeStyle = "#252F40";
