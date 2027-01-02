@@ -9,7 +9,10 @@ const {
   PermissionFlagsBits,
   Partials,
   AttachmentBuilder,
-  MessageFlags
+  MessageFlags,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle
 } = require("discord.js");
 
 const {
@@ -86,7 +89,11 @@ function addPartner(message) {
   if (message.author?.bot) return;
   if (data.partnerMessages[message.id]) return;
 
-  data.partnerMessages[message.id] = message.author.id;
+  data.partnerMessages[message.id] = {
+    userId: message.author.id,
+    username: message.member?.displayName || message.author.username
+  };
+
   saveData();
 }
 
@@ -102,13 +109,29 @@ function removePartner(messageId) {
 function getPartnerTop() {
   const scores = {};
 
-  for (const userId of Object.values(data.partnerMessages)) {
-    scores[userId] = (scores[userId] || 0) + 1;
+  for (const entry of Object.values(data.partnerMessages)) {
+    const userId = typeof entry === "string"
+      ? entry
+      : entry.userId;
+
+    if (!userId) continue;
+
+    if (!scores[userId]) {
+      scores[userId] = {
+        score: 0,
+        username: null
+      };
+    }
+
+    if (typeof entry === "object" && entry.username) {
+      scores[userId].username = entry.username;
+    }
+
+    scores[userId].score++;
   }
 
   return Object.entries(scores)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 10);
+    .sort((a, b) => b[1].score - a[1].score);
 }
 
 // PARTNER GEÇMİŞİNİ TARA
@@ -136,10 +159,13 @@ async function syncPartnerHistory(guild) {
       if (messages.size === 0) break;
 
       for (const message of messages.values()) {
-        if (!message.author.bot) {
-          scanned[message.id] = message.author.id;
-        }
-      }
+  if (!message.author.bot) {
+    scanned[message.id] = {
+      userId: message.author.id,
+      username: message.member?.displayName || message.author.username
+    };
+  }
+}
 
       total += messages.size;
       lastId = messages.last().id;
@@ -547,21 +573,88 @@ client.on("interactionCreate", async interaction => {
 
     // PARTNER TOP
     else if (interaction.commandName === "partnertop") {
-      const top = getPartnerTop();
+  await interaction.deferReply();
 
-      if (top.length === 0) {
-        return interaction.reply("Henüz partner kaydı bulunmuyor.");
-      }
+  const guild = interaction.guild;
+  const top = getPartnerTop();
 
-      const lines = top.map(([userId, score], index) =>
-        `**${index + 1}.** <@${userId}> — **${score} partner**`
-      );
+  const perPage = 10;
+  const totalPages = Math.max(1, Math.ceil(top.length / perPage));
+  let page = 0;
 
-      await interaction.reply({
-        content: `🏆 **PARTNER TOP 10**\n\n${lines.join("\n")}`,
-        allowedMentions: { parse: [] }
+  async function createPage(currentPage) {
+    const start = currentPage * perPage;
+    const users = top.slice(start, start + perPage);
+
+    const lines = await Promise.all(
+      users.map(async ([userId, info], index) => {
+        let username = info.username;
+
+        const member = await guild.members.fetch(userId).catch(() => null);
+
+        if (member) {
+          username = member.displayName;
+        } else {
+          const user = await client.users.fetch(userId).catch(() => null);
+          if (user) username = user.username;
+        }
+
+        username = username || `Kullanıcı (${userId})`;
+
+        return `**${start + index + 1}.** ${username} — **${info.score} partner**`;
+      })
+    );
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId("partner_prev")
+        .setLabel("Önceki Sayfa")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(currentPage === 0),
+
+      new ButtonBuilder()
+        .setCustomId("partner_next")
+        .setLabel("Sonraki Sayfa")
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(currentPage >= totalPages - 1)
+    );
+
+    return {
+      content:
+        `🏆 **PARTNER LİDER TABLOSU**\n` +
+        `📄 Sayfa **${currentPage + 1}/${totalPages}**\n\n` +
+        (lines.length ? lines.join("\n") : "Henüz partner kaydı yok."),
+      components: top.length > perPage ? [row] : [],
+      allowedMentions: { parse: [] }
+    };
+  }
+
+  await interaction.editReply(await createPage(page));
+
+  const message = await interaction.fetchReply();
+
+  const collector = message.createMessageComponentCollector({
+    time: 10 * 60 * 1000
+  });
+
+  collector.on("collect", async button => {
+    if (button.user.id !== interaction.user.id) {
+      return button.reply({
+        content: "Bu butonları yalnızca komutu kullanan kişi kullanabilir.",
+        flags: MessageFlags.Ephemeral
       });
     }
+
+    if (button.customId === "partner_next") page++;
+    if (button.customId === "partner_prev") page--;
+
+    await button.update(await createPage(page));
+  });
+
+  collector.on("end", async () => {
+    await interaction.editReply({ components: [] }).catch(() => {});
+  });
+}
 
     // PARTNER TOP YENİLE
     else if (interaction.commandName === "partnertop-yenile") {
