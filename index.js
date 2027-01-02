@@ -207,12 +207,12 @@ function getCurrentTime() {
   }).format(new Date());
 }
 
-// SES SİMGESİ
+// GRİ SES SİMGESİ
 function drawSpeakerIcon(ctx, x, y) {
   ctx.save();
 
-  ctx.strokeStyle = "#83B5FF";
-  ctx.fillStyle = "#83B5FF";
+  ctx.strokeStyle = "#77818F";
+  ctx.fillStyle = "#77818F";
   ctx.lineWidth = 2;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -252,33 +252,31 @@ async function createActivityImage(guild) {
 
   // TASARIM AYARLARI
   const width = 760;
-  const avatarSize = 68;
-  const columns = 10;
+  const avatarSize = 50;
+  const columns = 12;
 
-  // Avatarlar 4 piksel üst üste binecek
-  const gapX = -4;
-  const gapY = 17;
+  // Avatarlar yatayda hafif iç içe
+  const gapX = -6;
+  const gapY = 0;
 
-  // İlk PP'nin başlangıç noktası
-  const startX = 78;
-  const startY = 125;
+  // İlk avatarın konumu
+  const startX = 90;
+  const startY = 124;
 
   const rows = Math.max(1, Math.ceil(members.length / columns));
 
-  const height = Math.max(
-    235,
-    startY + rows * (avatarSize + gapY) + 55
-  );
+  // Fotoğraftaki gibi yükseklik
+  const height = 248 + (rows - 1) * 42;
 
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
 
-  // ARKA PLAN
-  ctx.fillStyle = "#111722";
+  // KOYU TURKUAZ ARKA PLAN
+  ctx.fillStyle = "#102127";
   ctx.fillRect(0, 0, width, height);
 
   // DIŞ ÇERÇEVE
-  ctx.strokeStyle = "#293344";
+  ctx.strokeStyle = "#294047";
   ctx.lineWidth = 2;
   roundedRect(ctx, 1, 1, width - 2, height - 2, 20);
   ctx.stroke();
@@ -287,19 +285,19 @@ async function createActivityImage(guild) {
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "bold 38px Arial";
   ctx.textAlign = "left";
-  ctx.fillText("Aktiflik", 38, 67);
+  ctx.fillText("Aktiflik:", 38, 67);
 
   // KİŞİ SAYISI ROZETİ
-  const badgeX = 543;
+  const badgeX = 575;
   const badgeY = 28;
-  const badgeW = 180;
+  const badgeW = 149;
   const badgeH = 49;
 
-  ctx.fillStyle = "#172436";
+  ctx.fillStyle = "#172D36";
   roundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 24);
   ctx.fill();
 
-  ctx.strokeStyle = "#304B6D";
+  ctx.strokeStyle = "#31515D";
   ctx.lineWidth = 2;
   roundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 24);
   ctx.stroke();
@@ -307,33 +305,32 @@ async function createActivityImage(guild) {
   // YEŞİL NOKTA
   ctx.fillStyle = "#20C875";
   ctx.beginPath();
-  ctx.arc(badgeX + 20, badgeY + 24, 6, 0, Math.PI * 2);
+  ctx.arc(badgeX + 24, badgeY + 24, 6, 0, Math.PI * 2);
   ctx.fill();
 
   // KİŞİ SAYISI
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "bold 23px Arial";
   ctx.textAlign = "left";
-  ctx.fillText(String(members.length), badgeX + 35, badgeY + 32);
+  ctx.fillText(String(members.length), badgeX + 40, badgeY + 32);
 
   // SESTE YAZISI
   ctx.fillStyle = "#83B5FF";
   ctx.font = "bold 15px Arial";
-  ctx.fillText("Seste", badgeX + 82, badgeY + 31);
+  ctx.fillText("Seste", badgeX + 77, badgeY + 31);
 
   // AYIRICI ÇİZGİ
-  ctx.strokeStyle = "#252F40";
+  ctx.strokeStyle = "#293B42";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(38, 98);
   ctx.lineTo(722, 98);
   ctx.stroke();
 
-  // İLK SATIRIN HOPARLÖRÜ
-  // Sadece ilk satırda ve ilk PP'nin solunda
+  // SADECE İLK SATIRDA SES SİMGESİ
   if (members.length > 0) {
     const firstRowY = startY + (avatarSize - 24) / 2;
-    drawSpeakerIcon(ctx, 38, firstRowY);
+    drawSpeakerIcon(ctx, 44, firstRowY);
   }
 
   // PROFİL FOTOĞRAFLARI
@@ -356,12 +353,12 @@ async function createActivityImage(guild) {
       const avatar = await loadImage(avatarUrl);
 
       // DIŞ HALKA
-      ctx.fillStyle = "#303B4D";
+      ctx.fillStyle = "#34464B";
       ctx.beginPath();
       ctx.arc(
         x + avatarSize / 2,
         y + avatarSize / 2,
-        avatarSize / 2 + 2,
+        avatarSize / 2 + 1.5,
         0,
         Math.PI * 2
       );
@@ -393,7 +390,7 @@ async function createActivityImage(guild) {
   ctx.fillStyle = "#91A2BC";
   ctx.font = "15px Arial";
   ctx.textAlign = "right";
-  ctx.fillText(getCurrentTime(), 721, height - 17);
+  ctx.fillText(`Saat: ${getCurrentTime()}`, 722, height - 18);
 
   return canvas.toBuffer("image/png");
 }
